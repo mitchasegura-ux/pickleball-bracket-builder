@@ -25,19 +25,21 @@ function makeHistories(players) {
 
 function computeConfig(numMen, numWomen, numCourts, roundType) {
   if (roundType === 'MIXED') {
-    const maxCourts = Math.min(
-      numCourts,
-      Math.floor(numMen / 2),
-      Math.floor(numWomen / 2)
-    );
-    if (maxCourts <= 0) return null;
+    const mixedCourts = Math.min(numCourts, Math.floor(numWomen / 2), Math.floor(numMen / 2));
+    const remainingMen = numMen - (mixedCourts * 2);
+    const extraMenCourts = Math.min(numCourts - mixedCourts, Math.floor(remainingMen / 4));
+
+    const totalCourts = Math.max(mixedCourts + extraMenCourts, numCourts);
+
+    if (totalCourts === 0) return null;
+
     return {
-      totalCourts: maxCourts,
-      menCourts: 0,
+      totalCourts,
+      menCourts: extraMenCourts,
       womenCourts: 0,
-      menByes: numMen - maxCourts * 2,
-      womenByes: numWomen - maxCourts * 2,
-      mixedCourts: maxCourts,
+      menByes: numMen - (mixedCourts * 2 + extraMenCourts * 4),
+      womenByes: numWomen - (mixedCourts * 2),
+      mixedCourts: mixedCourts,
     };
   }
 
@@ -61,13 +63,25 @@ function computeConfig(numMen, numWomen, numCourts, roundType) {
     mCourts = Math.min(totalUsed - wCourts, maxM);
   }
 
+  // BEST EFFORT: If we can't fill requested courts with same-gender,
+  // allow mixed matches to fill the gaps if players are available.
+  const currentTotal = mCourts + wCourts;
+  let mixedFilling = 0;
+  if (currentTotal < numCourts) {
+    const remM = numMen - (mCourts * 4);
+    const remW = numWomen - (wCourts * 4);
+    mixedFilling = Math.min(numCourts - currentTotal, Math.floor(remM / 2), Math.floor(remW / 2));
+  }
+
+  const totalCourts = Math.max(currentTotal + mixedFilling, numCourts);
+
   return {
-    totalCourts: mCourts + wCourts,
+    totalCourts,
     menCourts: mCourts,
     womenCourts: wCourts,
-    mixedCourts: 0,
-    menByes: numMen - mCourts * 4,
-    womenByes: numWomen - wCourts * 4,
+    mixedCourts: mixedFilling,
+    menByes: numMen - (mCourts * 4 + mixedFilling * 2),
+    womenByes: numWomen - (wCourts * 4 + mixedFilling * 2),
   };
 }
 
@@ -234,11 +248,81 @@ export function generateSchedule({ players, numCourts, totalRounds, courtNames }
     let courtAssignments;
 
     if (actualType === 'MIXED') {
-      courtAssignments = assignMixedCourts(activeMen, activeWomen, config.totalCourts, getOpp, getPar);
+      // First, fill as many mixed courts as possible
+      const mixedMatches = assignMixedCourts(activeMen, activeWomen, config.mixedCourts, getOpp, getPar);
+
+      // Now, calculate how many men are actually left after the mixed matches
+      const activeMenAfterMixed = [...activeMen];
+      const activeWomenAfterMixed = [...activeWomen];
+
+      const mixedResults = [];
+      const tempM = [...activeMen];
+      const tempW = [...activeWomen];
+      for (let c = 0; c < config.mixedCourts; c++) {
+        if (tempM.length < 2 || tempW.length < 2) break;
+        let bestM = null, bestW = null, bestS = Infinity;
+        for (let m1 = 0; m1 < tempM.length - 1; m1++) {
+          for (let m2 = m1 + 1; m2 < tempM.length; m2++) {
+            for (let w1 = 0; w1 < tempW.length - 1; w1++) {
+              for (let w2 = w1 + 1; w2 < tempW.length; w2++) {
+                const group = [tempM[m1], tempM[m2], tempW[w1], tempW[w2]];
+                const s = scoreGroup(group, getOpp, getPar);
+                if (s < bestS) { bestS = s; bestM = [tempM[m1], tempM[m2]]; bestW = [tempW[w1], tempW[w2]]; }
+              }
+            }
+          }
+        }
+        if (!bestM) break;
+        bestM.forEach(p => tempM.splice(tempM.indexOf(p), 1));
+        bestW.forEach(p => tempW.splice(tempW.indexOf(p), 1));
+        mixedResults.push({ teams: bestMixedSplit(bestM, bestW, getOpp, getPar), type: 'MIXED' });
+      }
+
+      const menMatches = assignSameGenderCourts(tempM, config.menCourts, getOpp, getPar, 'MENS');
+      courtAssignments = [...mixedResults, ...menMatches];
     } else {
+      // For SAME_GENDER rounds, we might now have mixedFilling courts to fill
       const menMatches = assignSameGenderCourts(activeMen, config.menCourts, getOpp, getPar, 'MENS');
       const womenMatches = assignSameGenderCourts(activeWomen, config.womenCourts, getOpp, getPar, 'WOMENS');
-      courtAssignments = [...menMatches, ...womenMatches];
+
+      const remainingMen = [...activeMen];
+      const remainingWomen = [...activeWomen];
+
+      // Remove players used in Men's/Women's matches
+      menMatches.forEach(m => m.teams.forEach(t => t.forEach(p => {
+        const idx = remainingMen.indexOf(p);
+        if (idx > -1) remainingMen.splice(idx, 1);
+      })));
+      womenMatches.forEach(m => m.teams.forEach(t => t.forEach(p => {
+        const idx = remainingWomen.indexOf(p);
+        if (idx > -1) remainingWomen.splice(idx, 1);
+      })));
+
+      // Fill remaining courts with mixed matches (best effort)
+      const mixedResults = [];
+      const tempM = [...remainingMen];
+      const tempW = [...remainingWomen];
+      for (let c = 0; c < config.mixedCourts; c++) {
+        if (tempM.length < 2 || tempW.length < 2) break;
+        let bestM = null, bestW = null, bestS = Infinity;
+        for (let m1 = 0; m1 < tempM.length - 1; m1++) {
+          for (let m2 = m1 + 1; m2 < tempM.length; m2++) {
+            for (let w1 = 0; w1 < tempW.length - 1; w1++) {
+              for (let w2 = w1 + 1; w2 < tempW.length; w2++) {
+                const group = [tempM[m1], tempM[m2], tempW[w1], tempW[w2]];
+                const s = scoreGroup(group, getOpp, getPar);
+                if (s < bestS) { bestS = s; bestM = [tempM[m1], tempM[m2]]; bestW = [tempW[w1], tempW[w2]]; }
+              }
+            }
+          }
+        }
+        if (!bestM) break;
+        bestM.forEach(p => tempM.splice(tempM.indexOf(p), 1));
+        bestW.forEach(p => tempW.splice(tempW.indexOf(p), 1));
+        mixedResults.push({ teams: bestMixedSplit(bestM, bestW, getOpp, getPar), type: 'MIXED' });
+      }
+
+      courtAssignments = [...menMatches, ...womenMatches, ...mixedResults];
     }
 
     const matches = courtAssignments.map((assignment, i) => {

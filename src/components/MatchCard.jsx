@@ -51,16 +51,20 @@ export default function MatchCard({ match, roundIdx, matchIdx, activeId, overId,
       </div>
 
       {/* Teams */}
-      <div className="space-y-2">
+      <div className="space-y-3">
         {match.teams.map((team, teamIdx) => (
           <React.Fragment key={teamIdx}>
             {teamIdx === 1 && (
-              <div className="text-center text-xs font-display font-bold tracking-widest uppercase"
-                style={{ color: 'var(--text-muted)' }}>
-                vs
+              <div className="flex items-center gap-3 py-1">
+                <div className="flex-1 h-px bg-[var(--court-border)]" />
+                <div className="text-center text-xs font-display font-bold tracking-widest uppercase px-2"
+                  style={{ color: 'var(--text-muted)' }}>
+                  vs
+                </div>
+                <div className="flex-1 h-px bg-[var(--court-border)]" />
               </div>
             )}
-            <div className="flex gap-2 flex-wrap items-center">
+            <div className="flex gap-2 justify-center items-center">
               {team.map((player, playerIdx) => {
                 const id = makeId(teamIdx, playerIdx)
                 return (
