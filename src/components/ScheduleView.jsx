@@ -30,6 +30,11 @@ export default function ScheduleView() {
   const config = useStore(s => s.config)
   const reset = useStore(s => s.reset)
   const swapPlayers = useStore(s => s.swapPlayers)
+  const loadBracket = useStore(s => s.loadBracket)
+  const courtNamesStore = useStore(s => s.courtNames)
+  const bracketName = useStore(s => s.bracketName)
+  const bracketDate = useStore(s => s.bracketDate)
+  const updateMetadata = useStore(s => s.updateMetadata)
 
   const [activeId, setActiveId] = useState(null)
   const [overId, setOverId] = useState(null)
@@ -55,6 +60,44 @@ export default function ScheduleView() {
   }, [swapPlayers])
 
   const handlePrint = () => window.print()
+
+  const handleSave = () => {
+    const state = {
+      config,
+      schedule,
+      courtNames: courtNamesStore,
+      bracketName,
+      bracketDate,
+    }
+    const fileName = `${bracketName || 'pickleball-bracket'}-${bracketDate || 'no-date'}.json`
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleLoad = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target.result)
+        if (!data.config || !data.schedule) {
+          throw new Error('Invalid bracket file')
+        }
+        loadBracket(data)
+      } catch (err) {
+        alert(`Error loading bracket: ${err.message}`)
+      }
+      e.target.value = '' // Reset input
+    }
+    reader.readAsText(file)
+  }
 
   const activePlayer = activeId ? getPlayerFromId(schedule, activeId) : null
   const courtNames = config?.courtNames ?? []
@@ -89,13 +132,33 @@ export default function ScheduleView() {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-mono hidden sm:block" style={{ color: 'var(--text-muted)' }}>
-              Drag names to swap · dropdown to reassign courts
-            </span>
-            <button onClick={handlePrint} className="btn-primary !py-2 !px-5 !text-sm">
-              Print
-            </button>
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-2 no-print">
+              <input
+                type="text"
+                placeholder="Bracket Name"
+                className="form-input !py-1 !px-2 !text-xs w-32"
+                value={bracketName}
+                onChange={e => updateMetadata(e.target.value, bracketDate)}
+              />
+              <input
+                type="date"
+                className="form-input !py-1 !px-2 !text-xs w-24"
+                value={bracketDate}
+                onChange={e => updateMetadata(bracketName, e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono hidden sm:block" style={{ color: 'var(--text-muted)' }}>
+                Drag names to swap · dropdown to reassign courts
+              </span>
+              <button onClick={handleSave} className="btn-secondary !py-2 !px-4 !text-sm">
+                Save
+              </button>
+              <button onClick={handlePrint} className="btn-primary !py-2 !px-5 !text-sm">
+                Print
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -105,9 +168,10 @@ export default function ScheduleView() {
         <div className="flex items-center justify-between">
           <div>
             <div className="font-display text-2xl font-extrabold uppercase tracking-tight">
-              Pickleball Round Robin
+              {bracketName || 'Pickleball Round Robin'}
             </div>
             <div className="text-xs text-gray-500 mt-0.5 font-mono">
+              {bracketDate && <span className="mr-2">{bracketDate}</span>}
               {config?.players?.filter(p => p.gender === 'M').length ?? 0}M /&nbsp;
               {config?.players?.filter(p => p.gender === 'F').length ?? 0}W ·&nbsp;
               {config?.numCourts ?? 0} courts · {schedule.length} rounds

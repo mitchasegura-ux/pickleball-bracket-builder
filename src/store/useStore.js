@@ -5,6 +5,8 @@ const useStore = create((set, get) => ({
   config: null,
   schedule: null,
   courtNames: [],
+  bracketName: '',
+  bracketDate: '',
 
   generate(config) {
     const schedule = generateSchedule(config)
@@ -12,7 +14,11 @@ const useStore = create((set, get) => ({
   },
 
   reset() {
-    set({ config: null, schedule: null })
+    set({ config: null, schedule: null, bracketName: '', bracketDate: '' })
+  },
+
+  updateMetadata(name, date) {
+    set({ bracketName: name, bracketDate: date })
   },
 
   swapPlayers(srcId, dstId) {
@@ -60,6 +66,11 @@ const useStore = create((set, get) => ({
       })
       return { schedule }
     })
+  },
+
+  loadBracket(state) {
+    const { config, schedule, courtNames, bracketName, bracketDate } = state
+    set({ config, schedule, courtNames, bracketName, bracketDate })
   },
 }))
 

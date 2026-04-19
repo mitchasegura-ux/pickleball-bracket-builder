@@ -51,6 +51,8 @@ function NameList({ count, names, onChange, placeholder }) {
 
 export default function SetupForm() {
   const generate = useStore(s => s.generate)
+  const loadBracket = useStore(s => s.loadBracket)
+  const updateMetadata = useStore(s => s.updateMetadata)
 
   const [numCourts, setNumCourts] = useState(DEFAULT_COURTS)
   const [courtNames, setCourtNames] = useState([])
@@ -59,6 +61,8 @@ export default function SetupForm() {
   const [numWomen, setNumWomen] = useState(0)
   const [womenNames, setWomenNames] = useState([])
   const [rounds, setRounds] = useState(DEFAULT_ROUNDS)
+  const [bracketName, setBracketName] = useState('')
+  const [bracketDate, setBracketDate] = useState(new Date().toISOString().split('T')[0])
   const [error, setError] = useState('')
 
   const handleSubmit = useCallback((e) => {
@@ -97,11 +101,31 @@ export default function SetupForm() {
     )
 
     generate({ players, numCourts, totalRounds: rounds, courtNames: resolvedCourtNames })
-  }, [numCourts, courtNames, numMen, menNames, numWomen, womenNames, rounds, generate])
+    updateMetadata(bracketName, bracketDate)
+  }, [numCourts, courtNames, numMen, menNames, numWomen, womenNames, rounds, bracketName, bracketDate, generate, updateMetadata])
+
+  const handleLoad = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target.result)
+        if (!data.config || !data.schedule) {
+          throw new Error('Invalid bracket file')
+        }
+        loadBracket(data)
+      } catch (err) {
+        alert(`Error loading bracket: ${err.message}`)
+      }
+      e.target.value = ''
+    }
+    reader.readAsText(file)
+  }
 
   return (
     <div className="court-bg-pattern min-h-screen flex flex-col items-center justify-start py-12 px-4">
-      {/* Header */}
       <div className="mb-10 text-center">
         <div className="inline-block px-3 py-1 rounded-full text-xs font-mono font-semibold tracking-widest uppercase mb-4"
           style={{ background: 'rgba(240,224,64,0.12)', color: 'var(--pickle)', border: '1px solid rgba(240,224,64,0.25)' }}>
@@ -116,7 +140,39 @@ export default function SetupForm() {
         </h2>
       </div>
 
+      <div className="w-full max-w-xl mx-auto mb-8 flex justify-center">
+        <label className="btn-secondary py-2 px-6 text-sm cursor-pointer flex items-center gap-2 hover:bg-white/10 transition-colors">
+          <span>📁 Load Saved Bracket</span>
+          <input type="file" accept=".json" onChange={handleLoad} className="hidden" />
+        </label>
+      </div>
+
       <form onSubmit={handleSubmit} className="w-full max-w-xl space-y-6">
+        {/* General Info */}
+        <section className="match-card space-y-4">
+          <div className="section-label mb-1">General Information</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-mono text-white/50 uppercase tracking-wider">Bracket Name</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g. Sunday Morning Social"
+                value={bracketName}
+                onChange={e => setBracketName(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-mono text-white/50 uppercase tracking-wider">Date</label>
+              <input
+                type="date"
+                className="form-input"
+                value={bracketDate}
+                onChange={e => setBracketDate(e.target.value)}
+              />
+            </div>
+          </div>
+        </section>
 
         {/* Courts */}
         <section className="match-card space-y-4">
